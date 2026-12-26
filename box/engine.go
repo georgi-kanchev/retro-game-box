@@ -1,142 +1,102 @@
 package box
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/gdamore/tcell/v2"
 )
 
-// CurrentFPS is the measured frames drawn per second from the last completed second.
-var CurrentFPS int
+var (
+	screen     tcell.Screen
+	shouldQuit bool
+	events     chan tcell.Event
+)
 
-var screen tcell.Screen
-var dirty bool
-var quit bool
-var needSync bool
-var interval time.Duration
-var ticks, frames int
-var lastSecond time.Time
-var eventQueue chan tcell.Event
+func Init(tileSize int, atlasPath string) {
+	s, err := tcell.NewScreen()
+	if err != nil {
+		return
+	}
+	if err := s.Init(); err != nil {
+		return
+	}
+	s.EnableMouse()
+	screen = s
+	shouldQuit = false
 
-// Quit signals the engine to stop after the current tick.
-func Quit() {
-	quit = true
+	engineTileSize = tileSize
+	engineAtlas, engineAtlasW, _ = LoadPNG(atlasPath)
+	InitTileGrid()
+
+	events = make(chan tcell.Event, 64)
+	go func() {
+		for {
+			ev := s.PollEvent()
+			if ev == nil {
+				return
+			}
+			events <- ev
+		}
+	}()
 }
 
-// HideCursor hides the terminal cursor.
+func Close() {
+	shouldQuit = true
+	if screen != nil {
+		screen.Fini()
+		screen = nil
+	}
+}
+
+func WindowShouldClose() bool {
+	return shouldQuit
+}
+func Quit() {
+	shouldQuit = true
+}
 func HideCursor() {
 	if screen != nil {
 		screen.HideCursor()
 	}
 }
-
-// ShowCursor shows the terminal cursor at the given cell position.
 func ShowCursor(x, y int) {
 	if screen != nil {
 		screen.ShowCursor(x, y)
 	}
 }
 
-// Run starts the engine and blocks until completion.
-// tileW and tileH are the pixel dimensions of each tile in the atlas.
-func Run(tileSize, tps int, atlasPath string, update func()) {
-	var s, err = tcell.NewScreen()
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	if err = s.Init(); err != nil {
-		fmt.Println(err)
-		return
-	}
-	screen = s
-	defer func() {
-		screen.Fini()
-		screen = nil
-	}()
-
-	screen.EnableMouse()
-
-	engineTileSize = tileSize
-	engineAtlas, engineAtlasW, _ = LoadPNG(atlasPath)
-	InitTileGrid()
-
-	interval = time.Second / time.Duration(tps)
-	var ticker = time.NewTicker(interval)
-	defer ticker.Stop()
-
-	eventQueue = make(chan tcell.Event, 16)
-	go func() {
-		for {
-			eventQueue <- screen.PollEvent()
-		}
-	}()
-
-	lastSecond = time.Now()
-
-	for range ticker.C {
-		var now = time.Now()
-		ticks++
-
-		clearInput()
-		drainEvents()
-		update()
-
-		dirty = true
-
-		if dirty {
-			if needSync {
-				screen.Sync()
-				needSync = false
-			} else {
-				screen.Show()
+func BeginDrawing() {
+	clearInput()
+	for {
+		select {
+		case ev := <-events:
+			if _, ok := ev.(*tcell.EventResize); ok {
+				InitTileGrid()
 			}
+			processEvent(ev)
+		default:
 			screen.Clear()
-			dirty = false
-			frames++
-		}
-
-		if now.Sub(lastSecond) >= time.Second {
-			CurrentFPS = frames
-			ticks, frames = 0, 0
-			lastSecond = now
-		}
-
-		if quit {
 			return
 		}
 	}
 }
 
-func drainEvents() {
-	for {
-		select {
-		case ev := <-eventQueue:
-			if ev == nil {
-				continue
-			}
-			if _, ok := ev.(*tcell.EventResize); ok {
-				InitTileGrid()
-				dirty = true
-				needSync = true
-			}
-			processEvent(ev)
-		default:
-			return
-		}
+func EndDrawing() {
+	if screen != nil {
+		screen.Show()
 	}
 }
 
 func DrawString(x, y int, style tcell.Style, msg string) {
-	var startX = x
-	for _, c := range msg {
-		if c == '\n' {
+	if screen == nil {
+		return
+	}
+	startX := x
+	for _, r := range msg {
+		if r == '\n' {
 			y++
 			x = startX
 			continue
 		}
-		screen.SetContent(x, y, rune(c), nil, style)
+		screen.SetContent(x, y, r, nil, style)
 		x++
 	}
 }

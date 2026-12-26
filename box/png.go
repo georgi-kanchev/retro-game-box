@@ -1,42 +1,55 @@
 package box
 
 import (
-	"image"
 	"image/png"
 	"os"
 
 	"github.com/gdamore/tcell/v2"
 )
 
-// LoadPNG decodes a PNG file and returns a flat pixel array (row-major),
-// the image width, height, and any error. Each pixel is the nearest
-// xterm-256 palette color. Fully transparent pixels map to ColorDefault.
+// LoadPNG decodes a PNG file and returns a flat row-major pixel array
+// alongside its width and height. Pixels with alpha below 50% map to
+// ColorDefault; opaque pixels preserve their RGB colors.
 func LoadPNG(path string) (pixels []tcell.Color, width, height int) {
-	var f, err = os.Open(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, 0, 0
 	}
 	defer f.Close()
 
-	var img image.Image
-	img, err = png.Decode(f)
+	img, err := png.Decode(f)
 	if err != nil {
 		return nil, 0, 0
 	}
 
-	var b = img.Bounds()
-	var w = b.Max.X - b.Min.X
-	var h = b.Max.Y - b.Min.Y
+	b := img.Bounds()
+	w := b.Dx()
+	h := b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil, 0, 0
+	}
 
 	pixels = make([]tcell.Color, w*h)
 	for y := range h {
+		row := y * w
 		for x := range w {
-			var _, _, _, a16 = img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			r16, g16, b16, a16 := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
 			if a16 < 0x8000 {
-				pixels[y*w+x] = tcell.ColorDefault
+				pixels[row+x] = tcell.ColorDefault
 				continue
 			}
-			pixels[y*w+x] = tcell.ColorWhite
+
+			// Un-premultiply if needed, then scale 16-bit -> 8-bit.
+			if a16 < 0xffff {
+				r16 = (r16 * 0xffff) / a16
+				g16 = (g16 * 0xffff) / a16
+				b16 = (b16 * 0xffff) / a16
+			}
+			r8 := uint8(r16 >> 8)
+			g8 := uint8(g16 >> 8)
+			b8 := uint8(b16 >> 8)
+
+			pixels[row+x] = tcell.NewRGBColor(int32(r8), int32(g8), int32(b8))
 		}
 	}
 	return pixels, w, h

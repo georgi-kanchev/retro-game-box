@@ -2,12 +2,10 @@ package box
 
 import "github.com/gdamore/tcell/v2"
 
-// Tile identifies a sprite and its colors.
+// Tile identifies a sprite in the atlas.
 // ID is the 1D index of the tile in the atlas (row-major, zero-based).
 type Tile struct {
 	ID int
-	FG byte
-	BG byte
 }
 
 var engineAtlas []tcell.Color
@@ -24,28 +22,22 @@ var tilePixels []tcell.Color
 var tileGrid []Tile
 var tileGridW int
 
-// paletteColor converts a 256-color palette index to a tcell color.
-// Index 0 means the terminal default color.
-func paletteColor(index byte) tcell.Color {
-	if index == 0 {
-		return tcell.ColorDefault
-	}
-	return tcell.PaletteColor(int(index))
-}
-
 // cellsPerTile returns the terminal cells a tile occupies on each axis.
-// Block octants pack 2×4 pixels into each cell.
+// Halfblocks pack 1×2 vertical pixels into each cell.
 func cellsPerTile() (tcw, tch int) {
-	return (engineTileSize + 1) / 2, (engineTileSize + 3) / 4
+	return engineTileSize, (engineTileSize + 1) / 2
 }
 
 // InitTileGrid sizes the tile grid to match the current terminal dimensions.
 // Call on startup and after every resize.
 func InitTileGrid() {
-	var tw, th = screen.Size()
-	var tcw, tch = cellsPerTile()
-	var w, h = tw / tcw, th / tch
-	var need = w * h
+	tw, th := screen.Size()
+	tcw, tch := cellsPerTile()
+	if tcw <= 0 || tch <= 0 {
+		return
+	}
+	w, h := tw/tcw, th/tch
+	need := w * h
 	if need > cap(tileGrid) {
 		tileGrid = make([]Tile, need)
 	} else {
@@ -55,17 +47,33 @@ func InitTileGrid() {
 	tileGridW = w
 }
 
-// SetTile blits tile t from the atlas at tile grid position (col, row).
+// SetTile blits tile t from the atlas at tile grid position (col, row)
+// preserving each pixel's own color from engineAtlas.
 func SetTile(col, row int, t Tile) {
-	var tcw, tch = cellsPerTile()
-	var tilesPerRow = engineAtlasW / engineTileSize
+	tcw, tch := cellsPerTile()
+	if engineTileSize <= 0 || tcw <= 0 || tch <= 0 || engineAtlasW <= 0 || t.ID < 0 {
+		return
+	}
+	if tileGridW > 0 && (col < 0 || row < 0 || col >= tileGridW) {
+		return
+	}
+
+	tilesPerRow := engineAtlasW / engineTileSize
 	if tilesPerRow <= 0 {
 		return
 	}
-	var srcX = (t.ID % tilesPerRow) * engineTileSize
-	var srcY = (t.ID / tilesPerRow) * engineTileSize
+	srcX := (t.ID % tilesPerRow) * engineTileSize
+	srcY := (t.ID / tilesPerRow) * engineTileSize
+	if srcX+engineTileSize > engineAtlasW {
+		return
+	}
 
-	var need = engineTileSize * engineTileSize
+	atlasRows := len(engineAtlas) / engineAtlasW
+	if srcY+engineTileSize > atlasRows {
+		return
+	}
+
+	need := engineTileSize * engineTileSize
 	if cap(tilePixels) < need {
 		tilePixels = make([]tcell.Color, need)
 	} else {
@@ -73,18 +81,14 @@ func SetTile(col, row int, t Tile) {
 	}
 
 	for y := range engineTileSize {
-		for x := range engineTileSize {
-			if engineAtlas[(srcY+y)*engineAtlasW+(srcX+x)] != tcell.ColorDefault {
-				tilePixels[y*engineTileSize+x] = paletteColor(t.FG)
-			} else {
-				tilePixels[y*engineTileSize+x] = tcell.ColorDefault
-			}
-		}
+		dstRow := y * engineTileSize
+		srcStart := (srcY+y)*engineAtlasW + srcX
+		copy(tilePixels[dstRow:dstRow+engineTileSize], engineAtlas[srcStart:srcStart+engineTileSize])
 	}
 
-	BlitOctants(tilePixels, engineTileSize, engineTileSize, col*tcw, row*tch, paletteColor(t.BG))
+	BlitHalfBlocks(tilePixels, engineTileSize, engineTileSize, col*tcw, row*tch, tcell.ColorDefault)
 
-	var idx = row*tileGridW + col
+	idx := row*tileGridW + col
 	if idx >= 0 && idx < len(tileGrid) {
 		tileGrid[idx] = t
 	}
@@ -92,7 +96,7 @@ func SetTile(col, row int, t Tile) {
 
 // GetTile returns the tile at (col, row) from the backing grid.
 func GetTile(col, row int) Tile {
-	var idx = row*tileGridW + col
+	idx := row*tileGridW + col
 	if idx >= 0 && idx < len(tileGrid) {
 		return tileGrid[idx]
 	}
@@ -101,13 +105,13 @@ func GetTile(col, row int) Tile {
 
 // ClearTile erases the tile at (col, row).
 func ClearTile(col, row int) {
-	var tcw, tch = cellsPerTile()
+	tcw, tch := cellsPerTile()
 	for cy := range tch {
 		for cx := range tcw {
 			screen.SetContent(col*tcw+cx, row*tch+cy, ' ', nil, tcell.StyleDefault)
 		}
 	}
-	var idx = row*tileGridW + col
+	idx := row*tileGridW + col
 	if idx >= 0 && idx < len(tileGrid) {
 		tileGrid[idx] = Tile{}
 	}
