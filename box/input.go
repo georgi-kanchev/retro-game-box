@@ -6,7 +6,6 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// Whether the key produced an input event this tick. It fires on the initial press and on every OS auto-repeat.
 func KeyIsJustPressedAndHeld(k input.Key) bool {
 	for _, i := range currentKeys {
 		if i == k {
@@ -15,18 +14,10 @@ func KeyIsJustPressedAndHeld(k input.Key) bool {
 	}
 	return false
 }
-
-// Whether the mouse button was pressed this tick. For the wheel, it reports a scroll tick.
 func MouseIsJustPressed(b input.Button) bool { return justPressedButtons[b] }
-
-// Whether the mouse button is currently held down.
-func MouseIsPressed(b input.Button) bool { return mouseDown[b] }
-
-// The current mouse position in cell coordinates.
-func MousePosition() (x, y int) { return mouseX, mouseY }
-
-// The mouse wheel scroll this tick. Up: 1, None: 0, Down: -1
-func MouseScroll() int { return mouseScroll }
+func MouseIsPressed(b input.Button) bool     { return mouseDown[b] }
+func MousePosition() (x, y int)              { return mouseX, mouseY }
+func MouseScroll() int                       { return mouseScroll }
 
 // private ========================================================
 

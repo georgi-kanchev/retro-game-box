@@ -9,44 +9,24 @@ import (
 	"github.com/gopxl/beep/v2/speaker"
 )
 
-const sampleRate = beep.SampleRate(44100)
-
-var music *beep.Ctrl
-var speakerReady bool
-
 // Audio holds a decoded MP3 stream ready for playback.
 type Audio struct {
 	stream beep.StreamSeekCloser
 	format beep.Format
 }
 
-func ensureSpeaker() {
-	if speakerReady {
-		return
-	}
-	speaker.Init(sampleRate, sampleRate.N(100*time.Millisecond))
-	speakerReady = true
-}
-
 // LoadSound opens and decodes an MP3 file.
-func LoadSound(path string) (*Audio, error) {
+func LoadSound(path string) *Audio {
 	var f, err = os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	var stream, format, decodeErr = mp3.Decode(f)
 	if decodeErr != nil {
 		f.Close()
-		return nil, decodeErr
+		return nil
 	}
-	return &Audio{stream, format}, nil
-}
-
-func (s *Audio) resample(inner beep.Streamer) beep.Streamer {
-	if s.format.SampleRate == sampleRate {
-		return inner
-	}
-	return beep.Resample(4, s.format.SampleRate, sampleRate, inner)
+	return &Audio{stream, format}
 }
 
 // PlaySound plays s once from the beginning, non-blocking.
@@ -78,4 +58,26 @@ func StopMusic() {
 	music.Paused = true
 	music = nil
 	speaker.Unlock()
+}
+
+// private ========================================================
+
+const sampleRate = beep.SampleRate(44100)
+
+var music *beep.Ctrl
+var speakerReady bool
+
+func (s *Audio) resample(inner beep.Streamer) beep.Streamer {
+	if s.format.SampleRate == sampleRate {
+		return inner
+	}
+	return beep.Resample(4, s.format.SampleRate, sampleRate, inner)
+}
+
+func ensureSpeaker() {
+	if speakerReady {
+		return
+	}
+	speaker.Init(sampleRate, sampleRate.N(100*time.Millisecond))
+	speakerReady = true
 }

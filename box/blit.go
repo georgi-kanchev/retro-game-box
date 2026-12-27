@@ -3,22 +3,19 @@ package box
 import "github.com/gdamore/tcell/v2"
 
 const (
-	upperHalfBlock = '\u2580' // ▀: fg = top, bg = bottom
-	lowerHalfBlock = '\u2584' // ▄: fg = bottom, bg = top
+	upper = '▀' // fg = top    | bg = bottom
+	lower = '▄' // fg = bottom | bg = top
+	full  = '█'
 )
 
-// BlitHalfBlocks renders a flat row-major pixel array to the tcell backbuffer.
-// Each 1×2 vertical pair of pixels maps to one terminal cell using foreground
-// for the top pixel and background for the bottom pixel.
 func BlitHalfBlocks(pixels []tcell.Color, width, height, offX, offY int, bg tcell.Color) {
 	if width <= 0 || height <= 0 || len(pixels) < width*height {
 		return
 	}
 
 	tw, th := screen.Size()
-	cellRows := (height + 1) / 2
 
-	for cy := range cellRows {
+	for cy := range (height + 1) / 2 {
 		sy := offY + cy
 		if sy < 0 {
 			continue
@@ -28,8 +25,11 @@ func BlitHalfBlocks(pixels []tcell.Color, width, height, offX, offY int, bg tcel
 		}
 
 		py := cy * 2
-		rowOff := py * width
-		botOff := (py + 1) * width
+		topRow := pixels[py*width : (py+1)*width]
+		var botRow []tcell.Color
+		if py+1 < height {
+			botRow = pixels[(py+1)*width : (py+2)*width]
+		}
 
 		for cx := range width {
 			sx := offX + cx
@@ -40,28 +40,74 @@ func BlitHalfBlocks(pixels []tcell.Color, width, height, offX, offY int, bg tcel
 				break
 			}
 
-			top := pixels[rowOff+cx]
+			top := topRow[cx]
 			bot := tcell.ColorDefault
-			if py+1 < height {
-				bot = pixels[botOff+cx]
+			if botRow != nil {
+				bot = botRow[cx]
+			}
+			if top == tcell.ColorDefault && bot == tcell.ColorDefault {
+				continue
 			}
 
-			ch, fg, cellBg := resolveHalfBlock(top, bot, bg)
-			style := tcell.StyleDefault.Foreground(fg).Background(cellBg)
-			screen.SetContent(sx, sy, ch, nil, style)
+			prev := readScreenHalves(sx, sy)
+			ch, fg, cellBg := mergeHalfBlock(top, bot, bg, prev)
+
+			screen.SetContent(sx, sy, ch, nil, tcell.StyleDefault.Foreground(fg).Background(cellBg))
 		}
 	}
 }
 
-func resolveHalfBlock(top, bot, fallbackBg tcell.Color) (rune, tcell.Color, tcell.Color) {
-	switch {
-	case top == tcell.ColorDefault && bot == tcell.ColorDefault:
-		return ' ', tcell.ColorDefault, fallbackBg
-	case top != tcell.ColorDefault && bot == tcell.ColorDefault:
-		return upperHalfBlock, top, fallbackBg
-	case top == tcell.ColorDefault && bot != tcell.ColorDefault:
-		return lowerHalfBlock, bot, fallbackBg
+type cellHalves struct {
+	top tcell.Color
+	bot tcell.Color
+	ok  bool
+}
+
+func readScreenHalves(x, y int) cellHalves {
+	text, style, _ := screen.Get(x, y)
+	fg, bg, _ := style.Decompose()
+
+	var ch rune
+	for _, r := range text {
+		ch = r
+		break
+	}
+
+	switch ch {
+	case upper:
+		return cellHalves{top: fg, bot: bg, ok: true}
+	case lower:
+		return cellHalves{top: bg, bot: fg, ok: true}
+	case full:
+		return cellHalves{top: fg, bot: fg, ok: true}
+	case 0, ' ':
+		return cellHalves{top: tcell.ColorDefault, bot: tcell.ColorDefault, ok: true}
 	default:
-		return upperHalfBlock, top, bot
+		return cellHalves{ok: false}
+	}
+}
+
+func resolveHalf(cur, prev, fallback tcell.Color, hasPrev bool) tcell.Color {
+	if cur != tcell.ColorDefault {
+		return cur
+	}
+	if hasPrev && prev != tcell.ColorDefault {
+		return prev
+	}
+	return fallback
+}
+
+func mergeHalfBlock(top, bot, fallbackBg tcell.Color, prev cellHalves) (rune, tcell.Color, tcell.Color) {
+	switch {
+	case top != tcell.ColorDefault && bot == tcell.ColorDefault:
+		mergedBot := resolveHalf(bot, prev.bot, fallbackBg, prev.ok)
+		return upper, top, mergedBot
+
+	case top == tcell.ColorDefault && bot != tcell.ColorDefault:
+		mergedTop := resolveHalf(top, prev.top, fallbackBg, prev.ok)
+		return lower, bot, mergedTop
+
+	default:
+		return upper, top, bot
 	}
 }
