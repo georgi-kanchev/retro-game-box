@@ -9,7 +9,7 @@ type Tile struct {
 }
 
 var engineAtlas []tcell.Color
-var engineAtlasW int
+var atlasColumns int
 
 var engineTileSize int
 
@@ -51,24 +51,24 @@ func InitTileGrid() {
 // preserving each pixel's own color from engineAtlas.
 func SetTile(col, row int, t Tile) {
 	tcw, tch := cellsPerTile()
-	if engineTileSize <= 0 || tcw <= 0 || tch <= 0 || engineAtlasW <= 0 || t.ID < 0 {
+	if engineTileSize <= 0 || tcw <= 0 || tch <= 0 || atlasColumns <= 0 || t.ID < 0 {
 		return
 	}
 	if tileGridW > 0 && (col < 0 || row < 0 || col >= tileGridW) {
 		return
 	}
 
-	tilesPerRow := engineAtlasW / engineTileSize
+	tilesPerRow := atlasColumns / engineTileSize
 	if tilesPerRow <= 0 {
 		return
 	}
 	srcX := (t.ID % tilesPerRow) * engineTileSize
 	srcY := (t.ID / tilesPerRow) * engineTileSize
-	if srcX+engineTileSize > engineAtlasW {
+	if srcX+engineTileSize > atlasColumns {
 		return
 	}
 
-	atlasRows := len(engineAtlas) / engineAtlasW
+	atlasRows := len(engineAtlas) / atlasColumns
 	if srcY+engineTileSize > atlasRows {
 		return
 	}
@@ -82,7 +82,7 @@ func SetTile(col, row int, t Tile) {
 
 	for y := range engineTileSize {
 		dstRow := y * engineTileSize
-		srcStart := (srcY+y)*engineAtlasW + srcX
+		srcStart := (srcY+y)*atlasColumns + srcX
 		copy(tilePixels[dstRow:dstRow+engineTileSize], engineAtlas[srcStart:srcStart+engineTileSize])
 	}
 
