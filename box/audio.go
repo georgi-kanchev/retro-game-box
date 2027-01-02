@@ -15,8 +15,8 @@ type Audio struct {
 	format beep.Format
 }
 
-// LoadSound opens and decodes an MP3 file.
-func LoadSound(path string) *Audio {
+// LoadAudio opens and decodes an MP3 file.
+func LoadAudio(path string) *Audio {
 	var f, err = os.Open(path)
 	if err != nil {
 		return nil

@@ -7,15 +7,13 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-func Init(tileSize int, atlasPath string) {
+func Init(tileSize byte, atlasPath string) {
 	screen, _ = tcell.NewScreen()
 	screen.Init()
 	screen.EnableMouse()
 
-	engineTileSize = tileSize
-	engineAtlas, atlasColumns, _ = loadPNG(atlasPath)
-
-	InitTileGrid()
+	atlasTileSize = tileSize
+	atlas, atlasColumns = loadPNG(atlasPath)
 
 	events = make(chan tcell.Event, 64)
 	go func() {
@@ -33,20 +31,15 @@ func KeepOpen() bool {
 	screen.Show()
 	clearInput()
 
-exit:
 	for {
 		select {
 		case ev := <-events:
-			if _, ok := ev.(*tcell.EventResize); ok {
-				InitTileGrid()
-			}
 			processEvent(ev)
 		default:
 			screen.Clear()
-			break exit
+			return true
 		}
 	}
-	return true
 }
 func Quit() {
 	screen.Fini()
@@ -74,23 +67,22 @@ var events chan tcell.Event
 // loadPNG decodes a PNG file and returns a flat row-major pixel array
 // alongside its width and height. Pixels with alpha below 50% map to
 // ColorDefault; opaque pixels preserve their RGB colors.
-func loadPNG(path string) (pixels []tcell.Color, width, height int) {
+func loadPNG(path string) (pixels []tcell.Color, columns uint) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, 0, 0
+		return nil, 0
 	}
 	defer f.Close()
 
 	img, err := png.Decode(f)
 	if err != nil {
-		return nil, 0, 0
+		return nil, 0
 	}
 
 	b := img.Bounds()
-	w := b.Dx()
-	h := b.Dy()
+	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
-		return nil, 0, 0
+		return nil, 0
 	}
 
 	pixels = make([]tcell.Color, w*h)
@@ -103,18 +95,14 @@ func loadPNG(path string) (pixels []tcell.Color, width, height int) {
 				continue
 			}
 
-			// Un-premultiply if needed, then scale 16-bit -> 8-bit.
-			if a16 < 0xffff {
+			if a16 < 0xffff { // un-premultiply if needed, then scale 16-bit -> 8-bit
 				r16 = (r16 * 0xffff) / a16
 				g16 = (g16 * 0xffff) / a16
 				b16 = (b16 * 0xffff) / a16
 			}
-			r8 := uint8(r16 >> 8)
-			g8 := uint8(g16 >> 8)
-			b8 := uint8(b16 >> 8)
-
+			r8, g8, b8 := uint8(r16>>8), uint8(g16>>8), uint8(b16>>8)
 			pixels[row+x] = tcell.NewRGBColor(int32(r8), int32(g8), int32(b8))
 		}
 	}
-	return pixels, w, h
+	return pixels, uint(w)
 }
